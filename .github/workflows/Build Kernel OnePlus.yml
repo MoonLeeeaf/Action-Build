@@ -159,11 +159,11 @@ on:
         description: "是否添加风驰驱动1.0？//Add Fengchi (HMBIRD) Driver 1.0?"
         required: true
         default: false
-      DROID_SPACES:
-        type: boolean
-        description: "是否添加轻量级Linux容器支持(DroidSpaces)？//Add lightweight Linux container support (DroidSpaces)?"
-        required: true
-        default: false
+      # DROID_SPACES:
+      #   type: boolean
+      #   description: "是否添加轻量级Linux容器支持(DroidSpaces)？//Add lightweight Linux container support (DroidSpaces)?"
+      #   required: true
+      #   default: false
       RE_KERNEL:
         type: boolean
         description: "是否添加Re-Kernel？//Add Re-Kernel?"
@@ -187,7 +187,8 @@ on:
 
 jobs:
   build:
-    name: ${{ github.event.inputs.FAST_BUILD == 'true' && ' [FAST]' || '' }}${{ contains(github.event.inputs.FILE, '_aosp') && ' [AOSP]' || '' }}${{ github.event.inputs.KPM == 'KPM' && ' [KPM]' || github.event.inputs.KPM == 'KPN' && ' [KPN]' || '' }}${{ github.event.inputs.LSM_BBG == 'true' && ' [BBG]' || '' }}${{ github.event.inputs.SCHED_HMBIRD == 'true' && ' [HMBIRD]' || '' }}${{ github.event.inputs.DROID_SPACES == 'true' && ' [DS]' || '' }}${{ startsWith(github.event.inputs.ZRAM, '1/') && ' [ZRAM]' || '' }}${{ github.event.inputs.RE_KERNEL == 'true' && ' [REKER]' || '' }}${{ github.event.inputs.LZ4_UPDATE == 'true' && ' [LZ4UPD]' || '' }}For ${{ github.event.inputs.FILE }} ${{ github.event.inputs.SUFFIX }}
+    # ${{ github.event.inputs.DROID_SPACES == 'true' && ' [DS]' || '' }}
+    name: ${{ github.event.inputs.FAST_BUILD == 'true' && ' [FAST]' || '' }}${{ contains(github.event.inputs.FILE, '_aosp') && ' [AOSP]' || '' }}${{ github.event.inputs.KPM == 'KPM' && ' [KPM]' || github.event.inputs.KPM == 'KPN' && ' [KPN]' || '' }}${{ github.event.inputs.LSM_BBG == 'true' && ' [BBG]' || '' }}${{ github.event.inputs.SCHED_HMBIRD == 'true' && ' [HMBIRD]' || '' }}${{ startsWith(github.event.inputs.ZRAM, '1/') && ' [ZRAM]' || '' }}${{ github.event.inputs.RE_KERNEL == 'true' && ' [REKER]' || '' }}${{ github.event.inputs.LZ4_UPDATE == 'true' && ' [LZ4UPD]' || '' }}For ${{ github.event.inputs.FILE }} ${{ github.event.inputs.SUFFIX }}
     runs-on: ubuntu-latest
     env:
       CCACHE_COMPILERCHECK: "none"
@@ -380,7 +381,7 @@ jobs:
           echo "Selected FAST_BUILD: ${{ github.event.inputs.FAST_BUILD }}"
           echo "Selected SCHED_HMBIRD: ${{ github.event.inputs.SCHED_HMBIRD }}"
           echo "Selected UNICODE_BYPASS: ${{ github.event.inputs.UNICODE_BYPASS }}"
-          echo "Selected DROID_SPACES: ${{ github.event.inputs.DROID_SPACES }}"
+          # echo "Selected DROID_SPACES: ${{ github.event.inputs.DROID_SPACES }}"
           echo "Selected RE_KERNEL: ${{ github.event.inputs.RE_KERNEL }}"
           echo "Selected LZ4_UPDATE: ${{ github.event.inputs.LZ4_UPDATE }}"
           echo "Custom BUILD_TIME: $BUILD_TIME"
@@ -902,63 +903,71 @@ jobs:
             sed -i '0,/name = "kernel_aarch64",/{/module_implicit_outs/s|,$| + ["drivers/rekernel/rekernel.ko"],|}' BUILD.bazel
           fi
 
-      - name: Apply DROID_SPACES
-        env:
-          FILE: ${{ github.event.inputs.FILE }}
-        if: ${{ github.event.inputs.DROID_SPACES == 'true' }}
+      - name: Apply SYSVIPC KABI patch for GKI below 6.12
+        working-directory: kernel_workspace/kernel_platform/common
         run: |
-          PATCH_DIR="${GITHUB_WORKSPACE}/kernel_workspace/Action-Build/patches"
-          cd kernel_workspace/kernel_platform/common
-          # 注释掉原始的 sysv 结构体定义
-          sed -i 's/^\(\t\)struct sysv_sem\b.*sysvsem;/\1\/\/ struct sysv_sem\t\t\tsysvsem;/' include/linux/sched.h
-          sed -i 's/^\(\t\)struct sysv_shm\b.*sysvshm;/\1\/\/ struct sysv_shm\t\t\tsysvshm;/' include/linux/sched.h
-
-          if [ "$KMI" = "android12-5.10" ]; then
-            echo "为 android12-5.10 修复 sysvipc KABI 绕过及 POSIX_MQUEUE ABI 填充问题..."
-            sed -i '/^\tconst struct sched_class\t\*sched_class;/a \\n#ifndef __GENKSYMS__\n\tstruct sysv_sem\t\t\tsysvsem;\n\tstruct sysv_shm\t\t\tsysvshm;\n#endif\n' include/linux/sched.h
-            sed -i 's/^\tunsigned long mq_bytes;\t\/\* How many bytes can be allocated to mqueue[?] \*\//\t\/\/unsigned long mq_bytes;\t\/* How many bytes can be allocated to mqueue? *\//' include/linux/sched/user.h
-            sed -i '/struct ratelimit_state ratelimit;/,/ANDROID_OEM_DATA_ARRAY(1, 2);/{/^\tANDROID_KABI_RESERVE(1);/{N;N;s/^\tANDROID_KABI_RESERVE(1);\n\tANDROID_KABI_RESERVE(2);\n\tANDROID_OEM_DATA_ARRAY(1, 2);/#if defined(CONFIG_POSIX_MQUEUE)\n\tANDROID_KABI_USE(1, unsigned long mq_bytes);\n\tANDROID_KABI_RESERVE(2);\n\tANDROID_OEM_DATA_ARRAY(1, 2);\n#else\n\tANDROID_KABI_RESERVE(1);\n\tANDROID_KABI_RESERVE(2);\n\tANDROID_OEM_DATA_ARRAY(1, 2);\n#endif/}}' include/linux/sched/user.h
-          # 检查 sched.h 并修改 KABI 槽位或指针
-          elif grep -q "sched_dl_entity.*\*dl_server" include/linux/sched.h; then
-            echo "✅ 检测到 dl_server 指针，使用 packed union 方案"
-            sed -i 's|\tstruct sched_entity\t\tse;|#ifdef CONFIG_SYSVIPC\n\tunion {\n\t\tchar __kabi_ignored_0;\n\t\tstruct sysv_sem\t\t\tsysvsem;\n\t}__attribute__((packed));\n\tunion {\n\t\tchar __kabi_ignored_1;\n\t\tstruct sysv_shm\t\t\tsysvshm;\n\t}__attribute__((packed));\n#endif\n\n\tstruct sched_entity\t\tse;|' include/linux/sched.h
-          elif grep -q "ANDROID_KABI_USE(1," include/linux/sched.h; then
-            echo "✅ 检测到 USE(1)，使用槽位 6,7,8"
-            sed -i -e '/ANDROID_KABI_RESERVE(6);/{N;N;s|\tANDROID_KABI_RESERVE(6);\n\tANDROID_KABI_RESERVE(7);\n\tANDROID_KABI_RESERVE(8);|#ifdef CONFIG_SYSVIPC\n\tANDROID_KABI_USE(6, struct sysv_sem sysvsem);\n\t_ANDROID_KABI_REPLACE(ANDROID_KABI_RESERVE(7); ANDROID_KABI_RESERVE(8), struct sysv_shm sysvshm);\n#else\n\tANDROID_KABI_RESERVE(6);\n\tANDROID_KABI_RESERVE(7);\n\tANDROID_KABI_RESERVE(8);\n#endif|;}' include/linux/sched.h
-          elif grep -q "ANDROID_KABI_RESERVE(1);" include/linux/sched.h; then
-            echo "✅ 检测到 RESERVE(1)，使用槽位 1,2,3"
-            sed -i -e '/ANDROID_KABI_RESERVE(1);/{N;N;N;N;N;N;N;s|\tANDROID_KABI_RESERVE(1);\n\tANDROID_KABI_RESERVE(2);\n\tANDROID_KABI_RESERVE(3);\n\tANDROID_KABI_RESERVE(4);\n\tANDROID_KABI_RESERVE(5);\n\tANDROID_KABI_RESERVE(6);\n\tANDROID_KABI_RESERVE(7);\n\tANDROID_KABI_RESERVE(8);|#ifdef CONFIG_SYSVIPC\n\tANDROID_KABI_USE(1, struct sysv_sem sysvsem);\n\t_ANDROID_KABI_REPLACE(ANDROID_KABI_RESERVE(2); ANDROID_KABI_RESERVE(3), struct sysv_shm sysvshm);\n#else\n\tANDROID_KABI_RESERVE(1);\n\tANDROID_KABI_RESERVE(2);\n\tANDROID_KABI_RESERVE(3);\n#endif\n\tANDROID_KABI_RESERVE(4);\n\tANDROID_KABI_RESERVE(5);\n\tANDROID_KABI_RESERVE(6);\n\tANDROID_KABI_RESERVE(7);\n\tANDROID_KABI_RESERVE(8);|;}' include/linux/sched.h
-          elif grep -q "ANDROID_KABI_RESERVE(3);" include/linux/sched.h; then
-            echo "✅ fallback，使用槽位 3,4,5"
-            sed -i -e '/ANDROID_KABI_RESERVE(3);/{N;N;N;s|\tANDROID_KABI_RESERVE(3);\n\tANDROID_KABI_RESERVE(4);\n\tANDROID_KABI_RESERVE(5);\n\tANDROID_KABI_RESERVE(6);|#ifdef CONFIG_SYSVIPC\n\tANDROID_KABI_USE(3, struct sysv_sem sysvsem);\n\t_ANDROID_KABI_REPLACE(ANDROID_KABI_RESERVE(4); ANDROID_KABI_RESERVE(5), struct sysv_shm sysvshm);\n#else\n\tANDROID_KABI_RESERVE(3);\n\tANDROID_KABI_RESERVE(4);\n\tANDROID_KABI_RESERVE(5);\n#endif\n\tANDROID_KABI_RESERVE(6);|;}' include/linux/sched.h
-          else
-            echo "❌ 无法通过上下文精准匹配 KABI 槽位或对应指针"
-            exit 9
+          if dpkg --compare-versions "${VERSIONLEVEL:?}.${PATCHLEVEL:?}" lt 6.12; then
+            patch -p1 --batch --forward --fuzz=0 < "$GITHUB_WORKSPACE/patches/001.GKI-below-6.12-fix_sysvipc_kabi_1_2_3.patch"
+            echo "SYSVIPC_KABI_PATCHED=true" >> "$GITHUB_ENV"
           fi
 
-          echo "为 oplus_bsp_midas 模块返回幽灵任务以避免空指针崩溃..."
-          patch -p1 --forward < "${PATCH_DIR}/ghost-task-for-midas.patch" || true
+      # - name: Apply DROID_SPACES
+      #   env:
+      #     FILE: ${{ github.event.inputs.FILE }}
+      #   if: ${{ github.event.inputs.DROID_SPACES == 'true' }}
+      #   run: |
+      #     PATCH_DIR="${GITHUB_WORKSPACE}/kernel_workspace/Action-Build/patches"
+      #     cd kernel_workspace/kernel_platform/common
+      #     # 注释掉原始的 sysv 结构体定义
+      #     sed -i 's/^\(\t\)struct sysv_sem\b.*sysvsem;/\1\/\/ struct sysv_sem\t\t\tsysvsem;/' include/linux/sched.h
+      #     sed -i 's/^\(\t\)struct sysv_shm\b.*sysvshm;/\1\/\/ struct sysv_shm\t\t\tsysvshm;/' include/linux/sched.h
+      #
+      #     if [ "$KMI" = "android12-5.10" ]; then
+      #       echo "为 android12-5.10 修复 sysvipc KABI 绕过及 POSIX_MQUEUE ABI 填充问题..."
+      #       sed -i '/^\tconst struct sched_class\t\*sched_class;/a \\n#ifndef __GENKSYMS__\n\tstruct sysv_sem\t\t\tsysvsem;\n\tstruct sysv_shm\t\t\tsysvshm;\n#endif\n' include/linux/sched.h
+      #       sed -i 's/^\tunsigned long mq_bytes;\t\/\* How many bytes can be allocated to mqueue[?] \*\//\t\/\/unsigned long mq_bytes;\t\/* How many bytes can be allocated to mqueue? *\//' include/linux/sched/user.h
+      #       sed -i '/struct ratelimit_state ratelimit;/,/ANDROID_OEM_DATA_ARRAY(1, 2);/{/^\tANDROID_KABI_RESERVE(1);/{N;N;s/^\tANDROID_KABI_RESERVE(1);\n\tANDROID_KABI_RESERVE(2);\n\tANDROID_OEM_DATA_ARRAY(1, 2);/#if defined(CONFIG_POSIX_MQUEUE)\n\tANDROID_KABI_USE(1, unsigned long mq_bytes);\n\tANDROID_KABI_RESERVE(2);\n\tANDROID_OEM_DATA_ARRAY(1, 2);\n#else\n\tANDROID_KABI_RESERVE(1);\n\tANDROID_KABI_RESERVE(2);\n\tANDROID_OEM_DATA_ARRAY(1, 2);\n#endif/}}' include/linux/sched/user.h
+      #     # 检查 sched.h 并修改 KABI 槽位或指针
+      #     elif grep -q "sched_dl_entity.*\*dl_server" include/linux/sched.h; then
+      #       echo "✅ 检测到 dl_server 指针，使用 packed union 方案"
+      #       sed -i 's|\tstruct sched_entity\t\tse;|#ifdef CONFIG_SYSVIPC\n\tunion {\n\t\tchar __kabi_ignored_0;\n\t\tstruct sysv_sem\t\t\tsysvsem;\n\t}__attribute__((packed));\n\tunion {\n\t\tchar __kabi_ignored_1;\n\t\tstruct sysv_shm\t\t\tsysvshm;\n\t}__attribute__((packed));\n#endif\n\n\tstruct sched_entity\t\tse;|' include/linux/sched.h
+      #     elif grep -q "ANDROID_KABI_USE(1," include/linux/sched.h; then
+      #       echo "✅ 检测到 USE(1)，使用槽位 6,7,8"
+      #       sed -i -e '/ANDROID_KABI_RESERVE(6);/{N;N;s|\tANDROID_KABI_RESERVE(6);\n\tANDROID_KABI_RESERVE(7);\n\tANDROID_KABI_RESERVE(8);|#ifdef CONFIG_SYSVIPC\n\tANDROID_KABI_USE(6, struct sysv_sem sysvsem);\n\t_ANDROID_KABI_REPLACE(ANDROID_KABI_RESERVE(7); ANDROID_KABI_RESERVE(8), struct sysv_shm sysvshm);\n#else\n\tANDROID_KABI_RESERVE(6);\n\tANDROID_KABI_RESERVE(7);\n\tANDROID_KABI_RESERVE(8);\n#endif|;}' include/linux/sched.h
+      #     elif grep -q "ANDROID_KABI_RESERVE(1);" include/linux/sched.h; then
+      #       echo "✅ 检测到 RESERVE(1)，使用槽位 1,2,3"
+      #       sed -i -e '/ANDROID_KABI_RESERVE(1);/{N;N;N;N;N;N;N;s|\tANDROID_KABI_RESERVE(1);\n\tANDROID_KABI_RESERVE(2);\n\tANDROID_KABI_RESERVE(3);\n\tANDROID_KABI_RESERVE(4);\n\tANDROID_KABI_RESERVE(5);\n\tANDROID_KABI_RESERVE(6);\n\tANDROID_KABI_RESERVE(7);\n\tANDROID_KABI_RESERVE(8);|#ifdef CONFIG_SYSVIPC\n\tANDROID_KABI_USE(1, struct sysv_sem sysvsem);\n\t_ANDROID_KABI_REPLACE(ANDROID_KABI_RESERVE(2); ANDROID_KABI_RESERVE(3), struct sysv_shm sysvshm);\n#else\n\tANDROID_KABI_RESERVE(1);\n\tANDROID_KABI_RESERVE(2);\n\tANDROID_KABI_RESERVE(3);\n#endif\n\tANDROID_KABI_RESERVE(4);\n\tANDROID_KABI_RESERVE(5);\n\tANDROID_KABI_RESERVE(6);\n\tANDROID_KABI_RESERVE(7);\n\tANDROID_KABI_RESERVE(8);|;}' include/linux/sched.h
+      #     elif grep -q "ANDROID_KABI_RESERVE(3);" include/linux/sched.h; then
+      #       echo "✅ fallback，使用槽位 3,4,5"
+      #       sed -i -e '/ANDROID_KABI_RESERVE(3);/{N;N;N;s|\tANDROID_KABI_RESERVE(3);\n\tANDROID_KABI_RESERVE(4);\n\tANDROID_KABI_RESERVE(5);\n\tANDROID_KABI_RESERVE(6);|#ifdef CONFIG_SYSVIPC\n\tANDROID_KABI_USE(3, struct sysv_sem sysvsem);\n\t_ANDROID_KABI_REPLACE(ANDROID_KABI_RESERVE(4); ANDROID_KABI_RESERVE(5), struct sysv_shm sysvshm);\n#else\n\tANDROID_KABI_RESERVE(3);\n\tANDROID_KABI_RESERVE(4);\n\tANDROID_KABI_RESERVE(5);\n#endif\n\tANDROID_KABI_RESERVE(6);|;}' include/linux/sched.h
+      #     else
+      #       echo "❌ 无法通过上下文精准匹配 KABI 槽位或对应指针"
+      #       exit 9
+      #     fi
 
-          if [ "$KMI" = "android16-6.12" ]; then
-            rm -f include/uapi/linux/ntsync.h
-            rm -f drivers/misc/ntsync.c
-            echo "补全 IPC NS 符号导出..."
-            if ! grep -q 'EXPORT_SYMBOL.*put_ipc_ns' ./ipc/namespace.c; then
-              echo -e '\nEXPORT_SYMBOL_GPL(put_ipc_ns);' >> ./ipc/namespace.c
-            fi
-            if ! grep -q 'EXPORT_SYMBOL.*init_ipc_ns' ./ipc/msgutil.c; then
-              echo -e '\nEXPORT_SYMBOL_GPL(init_ipc_ns);' >> ./ipc/msgutil.c
-            fi
-          fi
-          echo "拓展 ntsync 支持..."
-          patch -p1 --forward < "${PATCH_DIR}/ntsync/ntsync_base.patch" || true
-          if [[ "$FILE" == oneplus_10r* ]]; then
-            patch -p1 --forward < "${PATCH_DIR}/ntsync/ntsync_compat_android12-5.10_14.patch" || true
-          else
-            patch -p1 --forward < "${PATCH_DIR}/ntsync/ntsync_compat_$([ -f "${PATCH_DIR}/ntsync/ntsync_compat_${KMI}_${ANDROID_SHORT_VERSION}.patch" ] && echo "${KMI}_${ANDROID_SHORT_VERSION}" || echo "${KMI}").patch" || true
-          fi
-          source $REJ_CHECKER
-          check_rejects .
+      #     echo "为 oplus_bsp_midas 模块返回幽灵任务以避免空指针崩溃..."
+      #     patch -p1 --forward < "${PATCH_DIR}/ghost-task-for-midas.patch" || true
+      #
+      #     if [ "$KMI" = "android16-6.12" ]; then
+      #       rm -f include/uapi/linux/ntsync.h
+      #       rm -f drivers/misc/ntsync.c
+      #       echo "补全 IPC NS 符号导出..."
+      #       if ! grep -q 'EXPORT_SYMBOL.*put_ipc_ns' ./ipc/namespace.c; then
+      #         echo -e '\nEXPORT_SYMBOL_GPL(put_ipc_ns);' >> ./ipc/namespace.c
+      #       fi
+      #       if ! grep -q 'EXPORT_SYMBOL.*init_ipc_ns' ./ipc/msgutil.c; then
+      #         echo -e '\nEXPORT_SYMBOL_GPL(init_ipc_ns);' >> ./ipc/msgutil.c
+      #       fi
+      #     fi
+      #     echo "拓展 ntsync 支持..."
+      #     patch -p1 --forward < "${PATCH_DIR}/ntsync/ntsync_base.patch" || true
+      #     if [[ "$FILE" == oneplus_10r* ]]; then
+      #       patch -p1 --forward < "${PATCH_DIR}/ntsync/ntsync_compat_android12-5.10_14.patch" || true
+      #     else
+      #       patch -p1 --forward < "${PATCH_DIR}/ntsync/ntsync_compat_$([ -f "${PATCH_DIR}/ntsync/ntsync_compat_${KMI}_${ANDROID_SHORT_VERSION}.patch" ] && echo "${KMI}_${ANDROID_SHORT_VERSION}" || echo "${KMI}").patch" || true
+      #     fi
+      #     source $REJ_CHECKER
+      #     check_rejects .
 
       - name: Apply LZ4_DEV
         if: ${{ github.event.inputs.LZ4_UPDATE == 'true' }}
@@ -1118,19 +1127,46 @@ jobs:
           fi
 
           # DROID_SPACES配置*
-          if [ "${{ github.event.inputs.DROID_SPACES }}" = "true" ]; then
-            kcfg_set "CONFIG_NTSYNC=y"
-            kcfg_set "CONFIG_MACVLAN=y"
+          # if [ "${{ github.event.inputs.DROID_SPACES }}" = "true" ]; then
+          #   kcfg_set "CONFIG_NTSYNC=y"
+          #   kcfg_set "CONFIG_MACVLAN=y"
+          #   kcfg_set "CONFIG_SYSVIPC=y"
+          #   kcfg_set "CONFIG_DEVTMPFS=y"
+          #   kcfg_set "CONFIG_PID_NS=y"
+          #   kcfg_set "CONFIG_IPC_NS=y"
+          #   kcfg_set "CONFIG_USER_NS=y"
+          #   kcfg_set "CONFIG_NAMESPACES=y"
+          #   kcfg_set "CONFIG_POSIX_MQUEUE=y"
+          #   kcfg_set "CONFIG_NETFILTER_XT_TARGET_REJECT=y"
+          #   kcfg_set "CONFIG_NETFILTER_XT_TARGET_LOG=y"
+          #   kcfg_set "CONFIG_NETFILTER_XT_MATCH_RECENT=y"
+          # fi
+
+          # DroidSpaces GKI 配置，仅在 001 补丁成功应用后启用
+          if [ "$SYSVIPC_KABI_PATCHED" = "true" ]; then
+            # IPC、命名空间、设备访问和 NAT
             kcfg_set "CONFIG_SYSVIPC=y"
-            kcfg_set "CONFIG_DEVTMPFS=y"
-            kcfg_set "CONFIG_PID_NS=y"
-            kcfg_set "CONFIG_IPC_NS=y"
-            kcfg_set "CONFIG_USER_NS=y"
-            kcfg_set "CONFIG_NAMESPACES=y"
             kcfg_set "CONFIG_POSIX_MQUEUE=y"
-            kcfg_set "CONFIG_NETFILTER_XT_TARGET_REJECT=y"
+            kcfg_set "CONFIG_IPC_NS=y"
+            kcfg_set "CONFIG_PID_NS=y"
+            kcfg_set "CONFIG_DEVTMPFS=y"
+            kcfg_set "CONFIG_NETFILTER_XT_MATCH_ADDRTYPE=y"
+
+            # 非特权容器、IPv6 NAT 和 Macvlan
+            kcfg_set "CONFIG_USER_NS=y"
+            kcfg_set "CONFIG_IP6_NF_NAT=y"
+            kcfg_set "CONFIG_IP6_NF_TARGET_MASQUERADE=y"
+            kcfg_set "CONFIG_MACVLAN=y"
+
+            # UFW 和 Fail2Ban
+            kcfg_set "CONFIG_IP_NF_TARGET_REJECT=y"
+            kcfg_set "CONFIG_IP6_NF_TARGET_REJECT=y"
             kcfg_set "CONFIG_NETFILTER_XT_TARGET_LOG=y"
             kcfg_set "CONFIG_NETFILTER_XT_MATCH_RECENT=y"
+            kcfg_set "CONFIG_IP_SET=y"
+            kcfg_set "CONFIG_IP_SET_HASH_IP=y"
+            kcfg_set "CONFIG_IP_SET_HASH_NET=y"
+            kcfg_set "CONFIG_NETFILTER_XT_SET=y"
           fi
 
           # IPSET & IPv6_NAT & TTL配置*
@@ -1496,7 +1532,8 @@ jobs:
       - name: Set zip Suffix
         id: suffix
         run: |
-          echo "value=${{ env.ZRAM_ALGO_U && format('_{0}', env.ZRAM_ALGO_U) || '' }}${{ github.event.inputs.KPM == 'KPM' && '_KPM' || github.event.inputs.KPM == 'KPN' && '_KPN' || '' }}${{ github.event.inputs.LSM_BBG == 'true' && '_BBG' || '' }}_ILH${{ github.event.inputs.SCHED_HMBIRD== 'true' && '_HMBIRD' || '' }}${{ github.event.inputs.DROID_SPACES== 'true' && '_DS' || '' }}${{ github.event.inputs.RE_KERNEL == 'true' && '_REKER' || '' }}${{ github.event.inputs.LZ4_UPDATE == 'true' && '_LZ4UPD' || '' }}" >> $GITHUB_OUTPUT
+          # ${{ github.event.inputs.DROID_SPACES== 'true' && '_DS' || '' }}
+          echo "value=${{ env.ZRAM_ALGO_U && format('_{0}', env.ZRAM_ALGO_U) || '' }}${{ github.event.inputs.KPM == 'KPM' && '_KPM' || github.event.inputs.KPM == 'KPN' && '_KPN' || '' }}${{ github.event.inputs.LSM_BBG == 'true' && '_BBG' || '' }}_ILH${{ github.event.inputs.SCHED_HMBIRD== 'true' && '_HMBIRD' || '' }}${{ github.event.inputs.RE_KERNEL == 'true' && '_REKER' || '' }}${{ github.event.inputs.LZ4_UPDATE == 'true' && '_LZ4UPD' || '' }}" >> $GITHUB_OUTPUT
 
       - name: Upload AnyKernel3
         uses: actions/upload-artifact@v7
