@@ -7,11 +7,11 @@ This commit allows us to enable CONFIG_SYSVIPC in defconfig without breaking ker
 
 Signed-off-by: nullptr-t-oss <127822226+nullptr-t-oss@users.noreply.github.com>
 ---
- include/linux/sched.h | 10 ++++++++--
- 1 file changed, 8 insertions(+), 2 deletions(-)
+Adapted for task_struct layouts with contiguous reserve slots 3-5.
+ include/linux/sched.h | 15 ++++++++++-----
+ 1 file changed, 10 insertions(+), 5 deletions(-)
 
 diff --git a/include/linux/sched.h b/include/linux/sched.h
-index b275cd285182..f03e0d5e49c1 100644
 --- a/include/linux/sched.h
 +++ b/include/linux/sched.h
 @@ -1074,8 +1074,8 @@ struct task_struct {
@@ -25,19 +25,15 @@ index b275cd285182..f03e0d5e49c1 100644
  #endif
  #ifdef CONFIG_DETECT_HUNG_TASK
  	unsigned long			last_switch_count;
-@@ -1513,9 +1513,15 @@ struct task_struct {
- 	ANDROID_KABI_RESERVE(3);
- 	ANDROID_KABI_RESERVE(4);
- 	ANDROID_KABI_RESERVE(5);
-+
+@@ -1513,3 +1513,8 @@ struct task_struct {
+-	ANDROID_KABI_RESERVE(3);
+-	ANDROID_KABI_RESERVE(4);
+-	ANDROID_KABI_RESERVE(5);
 +#ifdef CONFIG_SYSVIPC
-+	ANDROID_KABI_USE(6, struct sysv_sem sysvsem);
-+	_ANDROID_KABI_REPLACE(ANDROID_KABI_RESERVE(7); ANDROID_KABI_RESERVE(8), struct sysv_shm sysvshm);
++	ANDROID_KABI_USE(3, struct sysv_sem sysvsem);
++	_ANDROID_KABI_REPLACE(ANDROID_KABI_RESERVE(4); ANDROID_KABI_RESERVE(5), struct sysv_shm sysvshm);
 +#else
- 	ANDROID_KABI_RESERVE(6);
- 	ANDROID_KABI_RESERVE(7);
- 	ANDROID_KABI_RESERVE(8);
++	ANDROID_KABI_RESERVE(3);
++	ANDROID_KABI_RESERVE(4);
++	ANDROID_KABI_RESERVE(5);
 +#endif
- 
- 	/*
- 	 * New fields for task_struct should be added above here, so that

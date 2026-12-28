@@ -907,7 +907,13 @@ jobs:
         working-directory: kernel_workspace/kernel_platform/common
         run: |
           if dpkg --compare-versions "${VERSIONLEVEL:?}.${PATCHLEVEL:?}" lt 6.12; then
-            patch -p1 --batch --forward --fuzz=0 < "$GITHUB_WORKSPACE/kernel_workspace/Action-Build/patches/001.GKI-below-6.12-fix_sysvipc_kabi_6_7_8.patch"
+            kabi_patch="$GITHUB_WORKSPACE/kernel_workspace/Action-Build/patches/001.GKI-below-6.12-fix_sysvipc_kabi_3_4_5.patch"
+            if ! patch -p1 --batch --forward --fuzz=0 < "$kabi_patch" ||
+               ! sed -n '/^struct task_struct {/,/^}/p' include/linux/sched.h | grep -F 'ANDROID_KABI_USE(3, struct sysv_sem sysvsem);'; then
+              echo '::error::SYSVIPC 补丁应用失败，以下是 task_struct 中的 KABI 槽位和 SYSVIPC 字段：'
+              sed -n '/^struct task_struct {/,/^}/p' include/linux/sched.h | grep -E 'ANDROID_KABI_|sysvsem|sysvshm' || true
+              exit 1
+            fi
             echo "SYSVIPC_KABI_PATCHED=true" >> "$GITHUB_ENV"
           fi
 
